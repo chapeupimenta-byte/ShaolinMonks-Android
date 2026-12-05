@@ -64,3 +64,4 @@ jobs:
         with:
           name: ShaolinMonks-armv7a-debug
           path: app/build/outputs/apk/debug/*.apk
+          
