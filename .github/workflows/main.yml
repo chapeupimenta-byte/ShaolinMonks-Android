@@ -1,0 +1,66 @@
+name: Build Shaolin Monks ARMv7a
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Patch winsock2.h for 32-bit socklen_t
+        run: |
+          if [ -f sdk/harness/compat/winsock2.h ]; then
+            sed -i 's/::recvfrom(s, b, size_t(len), f, a, \&n)/::recvfrom(s, (void*)b, size_t(len), f, a, (socklen_t*)\&n)/g' sdk/harness/compat/winsock2.h
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Install CMake 3.31.6 and Ninja
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang curl grep
+          yes | $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager "cmake;3.31.6"
+
+      - name: Download default.xbe
+        env:
+          XBE_URL: ${{ secrets.ISO_URL }}
+        run: |
+          if [ -z "$XBE_URL" ]; then
+            echo "ERRO: O Secret ISO_URL está vazio!"
+            exit 1
+          fi
+          mkdir -p assets
+          curl -fL "$XBE_URL" -o assets/default.xbe
+          ls -lh assets/default.xbe
+
+      - name: Build Recompiler Tools & Recompile XBE
+        run: |
+          cmake -S tools -B out/build/android-tools -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          cmake --build out/build/android-tools
+          SDK=$(cat out/build/android-tools/sdk_dir.txt)
+          if ! grep -q "^\[symbols\]" config/game.toml; then
+            ./out/build/android-tools/xbe_symbols assets/default.xbe "$SDK/xdk" --out config/game.toml
+          fi
+          ./out/build/android-tools/xbe_recomp config/game.toml --xdk "$SDK/xdk"
+
+      - name: Build Android APK (armeabi-v7a)
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShaolinMonks-armv7a-debug
+          path: app/build/outputs/apk/debug/*.apk
