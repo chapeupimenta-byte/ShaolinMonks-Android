@@ -2,7 +2,7 @@ name: Build Shaolin Monks ARMv7a
 
 on:
   push:
-    branches: [ main, Main-v1.1.2 ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
