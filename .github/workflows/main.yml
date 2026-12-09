@@ -25,16 +25,19 @@ jobs:
               *out_fd = -1;
               int fd = memfd_create("ram", 0);
               if (fd < 0 || ftruncate(fd, phys_size)) return nullptr;
-              for (uint32_t cand = 0x02000000u; cand <= 0x60000000u; cand += 0x01000000u) {
+              const size_t low_span = 0x50000000u; // 1.25 GB para XBE + heap + buffers
+              for (uint32_t cand = 0x02000000u; cand <= 0x30000000u; cand += 0x01000000u) {
                   uint32_t w1 = cand + contig_base;
                   uint32_t w2 = cand + wc_base;
                   if (w1 < 0x00100000u || w2 < 0x00100000u) continue;
-                  void* p = mmap(reinterpret_cast<void*>(uintptr_t(cand)), 0x10000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+                  void* p = mmap(reinterpret_cast<void*>(uintptr_t(cand)), low_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
                   if (p == MAP_FAILED) continue;
                   void* m1 = mmap(reinterpret_cast<void*>(uintptr_t(w1)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
-                  if (m1 == MAP_FAILED) { munmap(p, 0x10000000u); continue; }
+                  if (m1 == MAP_FAILED) { munmap(p, low_span); continue; }
                   void* m2 = mmap(reinterpret_cast<void*>(uintptr_t(w2)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
-                  if (m2 == MAP_FAILED) { munmap(m1, phys_size); munmap(p, 0x10000000u); continue; }
+                  if (m2 == MAP_FAILED) { munmap(m1, phys_size); munmap(p, low_span); continue; }
+                  // Reserva tambem os registradores da GPU (0xF4000000 - 0xFF000000)
+                  mmap(reinterpret_cast<void*>(uintptr_t(w2 + phys_size)), 0x0B000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
                   *out_fd = fd;
                   return static_cast<uint8_t*>(p);
               }
