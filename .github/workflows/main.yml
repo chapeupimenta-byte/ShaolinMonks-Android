@@ -13,6 +13,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          
+      - name: Patch memory.cpp for 32-bit address space
+        run: |
+          sed -i 's|void\* p = mmap(reinterpret_cast<void\*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);|#if defined(__arm__) \&\& !defined(__aarch64__)\n    void* p = mmap(reinterpret_cast<void*>(0x10000000u), 0x10000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);\n    if (p == MAP_FAILED) p = mmap(nullptr, 0x10000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);\n#else\n    void* p = mmap(reinterpret_cast<void*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);\n#endif|' sdk/runtime/kernel/memory.cpp
+          sed -i 's|MAP_SHARED | MAP_FIXED, fd, 0)|MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0)|g' sdk/runtime/kernel/memory.cpp
+
 
       - name: Patch winsock2.h for 32-bit socklen_t
         run: |
