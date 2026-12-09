@@ -25,19 +25,25 @@ jobs:
               *out_fd = -1;
               int fd = memfd_create("ram", 0);
               if (fd < 0 || ftruncate(fd, phys_size)) return nullptr;
-              const size_t low_span = 0x50000000u; // 1.25 GB para XBE + heap + buffers
-              for (uint32_t cand = 0x02000000u; cand <= 0x30000000u; cand += 0x01000000u) {
+              for (uint32_t cand = 0x02000000u; cand <= 0x40000000u; cand += 0x01000000u) {
                   uint32_t w1 = cand + contig_base;
                   uint32_t w2 = cand + wc_base;
                   if (w1 < 0x00100000u || w2 < 0x00100000u) continue;
-                  void* p = mmap(reinterpret_cast<void*>(uintptr_t(cand)), low_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+                  // Testa se o nucleo (0..256MB) + janelas fisicas w1 e w2 estao livres
+                  void* p = mmap(reinterpret_cast<void*>(uintptr_t(cand)), 0x10000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
                   if (p == MAP_FAILED) continue;
                   void* m1 = mmap(reinterpret_cast<void*>(uintptr_t(w1)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
-                  if (m1 == MAP_FAILED) { munmap(p, low_span); continue; }
+                  if (m1 == MAP_FAILED) { munmap(p, 0x10000000u); continue; }
                   void* m2 = mmap(reinterpret_cast<void*>(uintptr_t(w2)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
-                  if (m2 == MAP_FAILED) { munmap(m1, phys_size); munmap(p, low_span); continue; }
-                  // Reserva tambem os registradores da GPU (0xF4000000 - 0xFF000000)
-                  mmap(reinterpret_cast<void*>(uintptr_t(w2 + phys_size)), 0x0B000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+                  if (m2 == MAP_FAILED) { munmap(m1, phys_size); munmap(p, 0x10000000u); continue; }
+                  // Preenche todo o restante dos 4 GB livres em blocos de 16 MB sem tocar no Android
+                  for (uint64_t off = 0x10000000ull; off < 0x100000000ull; off += 0x01000000ull) {
+                      uint32_t addr = uint32_t(cand + off);
+                      if (addr < 0x00100000u) continue;
+                      if (addr >= w1 && addr < w1 + phys_size) continue;
+                      if (addr >= w2 && addr < w2 + phys_size) continue;
+                      mmap(reinterpret_cast<void*>(uintptr_t(addr)), 0x01000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+                  }
                   *out_fd = fd;
                   return static_cast<uint8_t*>(p);
               }
@@ -50,6 +56,8 @@ jobs:
           sed -i 's/int fd = g_base ? memfd_create("ram", 0) : -1;/int fd = sizeof(void*) == 4 ? fd32 : (g_base ? memfd_create("ram", 0) : -1);/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/sizeof(void*) != 4 \&\& mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/sizeof(void*) != 4 \&\& mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/' sdk/runtime/kernel/memory.cpp
+
+      
 
 
 
