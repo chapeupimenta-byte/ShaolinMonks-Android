@@ -16,8 +16,10 @@ jobs:
           
       - name: Patch memory.cpp for 32-bit address space
         run: |
-          sed -i 's#void\* p = mmap(reinterpret_cast<void\*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);#void* p = sizeof(void*) == 4 ? mmap(reinterpret_cast<void*>(0x10000000u), 0x10000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0) : mmap(reinterpret_cast<void*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);#' sdk/runtime/kernel/memory.cpp
-          sed -i 's#MAP_SHARED | MAP_FIXED, fd, 0)#MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0)#g' sdk/runtime/kernel/memory.cpp
+          sed -i 's/0x100000000ull), size/0x10000000u), sizeof(void*) == 4 ? 0x10000000u : size/' sdk/runtime/kernel/memory.cpp
+          sed -i 's/MAP_SHARED | MAP_FIXED,/MAP_SHARED | MAP_FIXED_NOREPLACE,/g' sdk/runtime/kernel/memory.cpp
+          grep -n "0x10000000u" sdk/runtime/kernel/memory.cpp
+
 
 
 
