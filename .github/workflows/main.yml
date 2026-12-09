@@ -32,12 +32,12 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-
-      - name: Install CMake 3.31.6 and Ninja
+          
+      - name: Install CMake 3.31.6
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build clang curl grep
           yes | $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager "cmake;3.31.6"
+
 
       - name: Download default.xbe
         env:
