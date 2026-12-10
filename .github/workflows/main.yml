@@ -13,7 +13,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
-          
+
+      - name: Patch winsock2.h for 32-bit socklen_t
+        run: |
+          if [ -f sdk/harness/compat/winsock2.h ]; then
+            sed -i 's/::recvfrom(s, b, size_t(len), f, a, \&n)/::recvfrom(s, (void*)b, size_t(len), f, a, (socklen_t*)\&n)/g' sdk/harness/compat/winsock2.h
+          fi
+
       - name: Patch memory.cpp for 32-bit address space
         run: |
           cat << 'EOF' > native/compat/mem32.h
@@ -49,25 +55,21 @@ jobs:
           sed -i 's/int fd = g_base ? memfd_create("ram", 0) : -1;/int fd = sizeof(void*) == 4 ? fd32 : (g_base ? memfd_create("ram", 0) : -1);/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/sizeof(void*) != 4 \&\& mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/sizeof(void*) != 4 \&\& mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/' sdk/runtime/kernel/memory.cpp
-          
-
-      - name: Patch winsock2.h for 32-bit socklen_t
+                - name: Disable SDL3 accelerometer/sensors crash on 32-bit
         run: |
-          if [ -f sdk/harness/compat/winsock2.h ]; then
-            sed -i 's/::recvfrom(s, b, size_t(len), f, a, \&n)/::recvfrom(s, (void*)b, size_t(len), f, a, (socklen_t*)\&n)/g' sdk/harness/compat/winsock2.h
-          fi
+          find app/ third_party/ -name "SDLSurface.java" 2>/dev/null | xargs -r sed -i 's/public void onSensorChanged(SensorEvent event) {/public void onSensorChanged(SensorEvent event) { if (true) return;/g'
+          find src/ native/ -type f \( -name "*.cpp" -o -name "*.c" \) | xargs -r grep -l "SDL_Init" | xargs -r sed -i 's/SDL_Init(/SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0"); SDL_SetHint("SDL_SENSORS_ENABLED", "0"); SDL_Init(/g'
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-          
+
       - name: Install CMake 3.31.6
         run: |
           yes | $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager "cmake;3.31.6"
-
 
       - name: Download default.xbe
         env:
@@ -101,3 +103,4 @@ jobs:
         with:
           name: ShaolinMonks-armv7a-debug
           path: app/build/outputs/apk/debug/*.apk
+
