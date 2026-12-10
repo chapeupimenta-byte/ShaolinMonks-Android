@@ -19,8 +19,6 @@ jobs:
           sed -i 's/ | SDL_INIT_SENSOR//g' native/main.cpp
           sed -i 's/if (!SDL_Init(/SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0"); if (!SDL_Init(/g' native/main.cpp
 
-
-
           
       - name: Patch memory.cpp for 32-bit address space
         run: |
@@ -98,6 +96,16 @@ jobs:
             ./out/build/android-tools/xbe_symbols assets/default.xbe "$SDK/xdk" --out config/game.toml
           fi
           ./out/build/android-tools/xbe_recomp config/game.toml --xdk "$SDK/xdk"
+          
+      - name: Patch SDL3 Java sensor crash on 32-bit
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:fetchSDL
+          SDL_JAVA=$(find third_party/SDL -name "SDLSurface.java" | head -n 1)
+          echo "Patching $SDL_JAVA"
+          sed -i 's/public void onSensorChanged(SensorEvent event) {/public void onSensorChanged(SensorEvent event) { if (true) return;/g' "$SDL_JAVA"
+          grep -n "onSensorChanged" "$SDL_JAVA"
+
 
       - name: Build Android APK (armeabi-v7a)
         run: |
