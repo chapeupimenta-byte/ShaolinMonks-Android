@@ -17,7 +17,9 @@ jobs:
       - name: Disable SDL3 accelerometer/sensors crash on 32-bit
         run: |
           find app/ third_party/ -name "SDLSurface.java" 2>/dev/null | xargs -r sed -i 's/public void onSensorChanged(SensorEvent event) {/public void onSensorChanged(SensorEvent event) { if (true) return;/g'
-          find src/ native/ -type f \( -name "*.cpp" -o -name "*.c" \) | xargs -r grep -l "SDL_Init" | xargs -r sed -i 's/SDL_Init(/SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0"); SDL_SetHint("SDL_SENSORS_ENABLED", "0"); SDL_Init(/g'
+          find src/ native/ -type f \( -name "*.cpp" -o -name "*.c" \) | xargs -r grep -l "SDL_Init" | xargs -r sed -i 's/SDL_Init(/(SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0"), SDL_SetHint("SDL_SENSORS_ENABLED", "0"), SDL_Init(/g'
+          find src/ native/ -type f \( -name "*.cpp" -o -name "*.c" \) | xargs -r grep -l "SDL_SENSORS_ENABLED" | xargs -r sed -i 's/SDL_Init(\([^;]*\));/SDL_Init(\1));/g'
+
 
           
       - name: Patch memory.cpp for 32-bit address space
