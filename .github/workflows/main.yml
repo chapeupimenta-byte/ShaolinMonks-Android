@@ -17,6 +17,8 @@ jobs:
       - name: Disable SDL3 sensors crash on 32-bit
         run: |
           sed -i 's/ | SDL_INIT_SENSOR//g' native/main.cpp
+          sed -i 's/if (!SDL_Init(/SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0"); if (!SDL_Init(/g' native/main.cpp
+
 
 
           
