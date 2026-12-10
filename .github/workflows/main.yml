@@ -37,7 +37,7 @@ jobs:
               int fd = memfd_create("ram", 0);
               if (fd < 0 || ftruncate(fd, phys_size)) return nullptr;
               const size_t low_span = 0x10000000u;
-              for (uint32_t cand = 0x02000000u; cand <= 0x30000000u; cand += 0x01000000u) {
+              for (uint32_t cand = 0x40000000u; cand <= 0x65000000u; cand += 0x01000000u) {
                   uint32_t w1 = cand + contig_base;
                   uint32_t w2 = cand + wc_base;
                   if (w1 < 0x00100000u || w2 < 0x00100000u) continue;
@@ -60,6 +60,7 @@ jobs:
           sed -i 's/int fd = g_base ? memfd_create("ram", 0) : -1;/int fd = sizeof(void*) == 4 ? fd32 : (g_base ? memfd_create("ram", 0) : -1);/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/sizeof(void*) != 4 \&\& mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/sizeof(void*) != 4 \&\& mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/' sdk/runtime/kernel/memory.cpp
+
           
 
       - name: Patch winsock2.h for 32-bit socklen_t
