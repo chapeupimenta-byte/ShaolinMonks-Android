@@ -14,6 +14,11 @@ jobs:
         with:
           submodules: recursive
           
+      - name: Find direct base pointer arithmetic
+        run: |
+          grep -rn "base +" sdk/ src/ native/ || true
+
+          
       - name: Find all mem::Base usages
         run: |
           grep -rn "mem::Base" sdk/ src/ native/ || true
