@@ -13,6 +13,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          
+      - name: Find all mem::Base usages
+        run: |
+          grep -rn "mem::Base" sdk/ src/ native/ || true
+
 
       - name: Check 4GB 64-bit shifts in sdk
         run: |
