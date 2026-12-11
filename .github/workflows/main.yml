@@ -36,21 +36,29 @@ jobs:
               *out_fd = -1;
               int fd = memfd_create("ram", 0);
               if (fd < 0 || ftruncate(fd, phys_size)) return nullptr;
-              const size_t low_span = 0x10000000u;
-              for (uint32_t cand = 0x03000000u; cand <= 0x3F000000u; cand += 0x01000000u) {
-                  uint32_t w1 = cand + contig_base;
-                  uint32_t w2 = cand + wc_base;
-                  uint32_t tk = cand + 0xFE000000u;
-                  if (w1 < 0x00100000u || w2 < 0x00100000u || tk < 0x00100000u) continue;
+              const size_t low_span = 0x08000000u; // 128 MB para XBE + User
+              const size_t sys_span = 0x04000000u; // 64 MB para kSystemBase (0xB0000000)
+              const size_t stk_span = 0x04000000u; // 64 MB para kStackBase (0xD0000000)
+              for (uint32_t cand = 0x03000000u; cand <= 0x60000000u; cand += 0x00400000u) {
+                  uint32_t w1  = cand + contig_base;       // 0x80000000
+                  uint32_t sys = cand + 0xB0000000u;       // kSystemBase
+                  uint32_t stk = cand + 0xD0000000u;       // kStackBase
+                  uint32_t w2  = cand + wc_base;           // 0xF0000000
+                  uint32_t tk  = cand + 0xFE000000u;       // kKernelThunkBase
+                  if (w1 < 0x00100000u || sys < 0x00100000u || stk < 0x00100000u || w2 < 0x00100000u || tk < 0x00100000u) continue;
                   void* p = mmap(reinterpret_cast<void*>(uintptr_t(cand)), low_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
                   if (p == MAP_FAILED) continue;
                   void* m1 = mmap(reinterpret_cast<void*>(uintptr_t(w1)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
                   if (m1 == MAP_FAILED) { munmap(p, low_span); continue; }
+                  void* ms = mmap(reinterpret_cast<void*>(uintptr_t(sys)), sys_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+                  if (ms == MAP_FAILED) { munmap(m1, phys_size); munmap(p, low_span); continue; }
+                  void* mk = mmap(reinterpret_cast<void*>(uintptr_t(stk)), stk_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+                  if (mk == MAP_FAILED) { munmap(ms, sys_span); munmap(m1, phys_size); munmap(p, low_span); continue; }
                   void* m2 = mmap(reinterpret_cast<void*>(uintptr_t(w2)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
-                  if (m2 == MAP_FAILED) { munmap(m1, phys_size); munmap(p, low_span); continue; }
+                  if (m2 == MAP_FAILED) { munmap(mk, stk_span); munmap(ms, sys_span); munmap(m1, phys_size); munmap(p, low_span); continue; }
                   void* m3 = mmap(reinterpret_cast<void*>(uintptr_t(tk)), 0x01000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-                  if (m3 == MAP_FAILED) { munmap(m2, phys_size); munmap(m1, phys_size); munmap(p, low_span); continue; }
-                  LOGR("mem32: base=%p w1=%p w2=%p tk=%p", p, m1, m2, m3);
+                  if (m3 == MAP_FAILED) { munmap(m2, phys_size); munmap(mk, stk_span); munmap(ms, sys_span); munmap(m1, phys_size); munmap(p, low_span); continue; }
+                  LOGR("mem32: base=%p w1=%p sys=%p stk=%p w2=%p tk=%p", p, m1, ms, mk, m2, m3);
                   *out_fd = fd;
                   return static_cast<uint8_t*>(p);
               }
@@ -63,14 +71,6 @@ jobs:
           sed -i 's/int fd = g_base ? memfd_create("ram", 0) : -1;/int fd = sizeof(void*) == 4 ? fd32 : (g_base ? memfd_create("ram", 0) : -1);/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/sizeof(void*) != 4 \&\& mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/sizeof(void*) != 4 \&\& mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/' sdk/runtime/kernel/memory.cpp
-
-      - name: Set targetSdk 29 to bypass Android 14 InsetsAnimation 32-bit ART bug
-        run: |
-          sed -i 's/targetSdk 34/targetSdk 29/g' app/build.gradle
-          sed -i 's/targetSdkVersion 34/targetSdkVersion 29/g' app/build.gradle
-          grep -n "targetSdk" app/build.gradle
-
-
           
 
       - name: Patch winsock2.h for 32-bit socklen_t
