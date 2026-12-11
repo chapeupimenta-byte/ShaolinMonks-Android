@@ -34,53 +34,98 @@ jobs:
           sed -i 's/ | SDL_INIT_SENSOR//g' native/main.cpp
           sed -i 's/if (!SDL_Init(/SDL_SetHint("SDL_ACCELEROMETER_AS_JOYSTICK", "0"); if (!SDL_Init(/g' native/main.cpp
 
-      - name: Patch memory.cpp for 32-bit address space
+      - name: Implement g_guest_pages 32-bit paging
         run: |
-          cat << 'EOF' > native/compat/mem32.h
+          cat << 'EOF' > native/compat/guest_pages.h
           #pragma once
-          #include <sys/mman.h>
-          #include <unistd.h>
           #include <cstdint>
-          #include "core/log.h"
-          static inline uint8_t* alloc_guest_32(uint32_t contig_base, uint32_t wc_base, size_t phys_size, int* out_fd) {
-              *out_fd = -1;
-              int fd = memfd_create("ram", 0);
-              if (fd < 0 || ftruncate(fd, phys_size)) return nullptr;
-              const size_t low_span = 0x08000000u; // 128 MB para XBE + User
-              const size_t sys_span = 0x04000000u; // 64 MB para kSystemBase (0xB0000000)
-              const size_t stk_span = 0x04000000u; // 64 MB para kStackBase (0xD0000000)
-              for (uint32_t cand = 0x03000000u; cand <= 0x60000000u; cand += 0x00400000u) {
-                  uint32_t w1  = cand + contig_base;       // 0x80000000
-                  uint32_t sys = cand + 0xB0000000u;       // kSystemBase
-                  uint32_t stk = cand + 0xD0000000u;       // kStackBase
-                  uint32_t w2  = cand + wc_base;           // 0xF0000000
-                  uint32_t tk  = cand + 0xFE000000u;       // kKernelThunkBase
-                  if (w1 < 0x00100000u || sys < 0x00100000u || stk < 0x00100000u || w2 < 0x00100000u || tk < 0x00100000u) continue;
-                  void* p = mmap(reinterpret_cast<void*>(uintptr_t(cand)), low_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-                  if (p == MAP_FAILED) continue;
-                  void* m1 = mmap(reinterpret_cast<void*>(uintptr_t(w1)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
-                  if (m1 == MAP_FAILED) { munmap(p, low_span); continue; }
-                  void* ms = mmap(reinterpret_cast<void*>(uintptr_t(sys)), sys_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-                  if (ms == MAP_FAILED) { munmap(m1, phys_size); munmap(p, low_span); continue; }
-                  void* mk = mmap(reinterpret_cast<void*>(uintptr_t(stk)), stk_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-                  if (mk == MAP_FAILED) { munmap(ms, sys_span); munmap(m1, phys_size); munmap(p, low_span); continue; }
-                  void* m2 = mmap(reinterpret_cast<void*>(uintptr_t(w2)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
-                  if (m2 == MAP_FAILED) { munmap(mk, stk_span); munmap(ms, sys_span); munmap(m1, phys_size); munmap(p, low_span); continue; }
-                  void* m3 = mmap(reinterpret_cast<void*>(uintptr_t(tk)), 0x01000000u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-                  if (m3 == MAP_FAILED) { munmap(m2, phys_size); munmap(mk, stk_span); munmap(ms, sys_span); munmap(m1, phys_size); munmap(p, low_span); continue; }
-                  LOGR("mem32: base=%p w1=%p sys=%p stk=%p w2=%p tk=%p", p, m1, ms, mk, m2, m3);
-                  *out_fd = fd;
-                  return static_cast<uint8_t*>(p);
-              }
-              close(fd);
-              return nullptr;
+          #include <cstring>
+          #include <sys/mman.h>
+
+          namespace mem {
+          extern uint8_t* g_guest_pages[0x100000];
+          inline uint8_t* Translate(uint32_t va) {
+              return g_guest_pages[va >> 12] + (va & 0xFFFu);
           }
+          inline void ZeroBytes(uint32_t va, size_t len) {
+              while (len > 0) {
+                  uint32_t off = va & 0xFFFu;
+                  size_t chunk = 0x1000u - off;
+                  if (chunk > len) chunk = len;
+                  std::memset(Translate(va), 0, chunk);
+                  va += uint32_t(chunk);
+                  len -= chunk;
+              }
+          }
+          inline void WriteBytes(uint32_t va, const void* src, size_t len) {
+              const uint8_t* s = static_cast<const uint8_t*>(src);
+              while (len > 0) {
+                  uint32_t off = va & 0xFFFu;
+                  size_t chunk = 0x1000u - off;
+                  if (chunk > len) chunk = len;
+                  std::memcpy(Translate(va), s, chunk);
+                  va += uint32_t(chunk);
+                  s += chunk;
+                  len -= chunk;
+              }
+          }
+          inline void CopyBytes(uint32_t dst, uint32_t src, size_t len) {
+              while (len > 0) {
+                  uint32_t doff = dst & 0xFFFu, soff = src & 0xFFFu;
+                  size_t chunk = 0x1000u - (doff > soff ? doff : soff);
+                  if (chunk > len) chunk = len;
+                  std::memcpy(Translate(dst), Translate(src), chunk);
+                  dst += uint32_t(chunk);
+                  src += uint32_t(chunk);
+                  len -= chunk;
+              }
+          }
+          inline void MoveBytes(uint32_t dst, uint32_t src, size_t len) {
+              if (!len || dst == src) return;
+              if (dst < src || dst >= src + len) {
+                  CopyBytes(dst, src, len);
+                  return;
+              }
+              uint8_t* tmp = new uint8_t[len];
+              for (size_t i = 0; i < len; ) {
+                  uint32_t soff = (src + uint32_t(i)) & 0xFFFu;
+                  size_t chunk = 0x1000u - soff;
+                  if (chunk > len - i) chunk = len - i;
+                  std::memcpy(tmp + i, Translate(src + uint32_t(i)), chunk);
+                  i += chunk;
+              }
+              WriteBytes(dst, tmp, len);
+              delete[] tmp;
+          }
+          }  // namespace mem
           EOF
-          sed -i '1i #include "mem32.h"' sdk/runtime/kernel/memory.cpp
-          sed -i 's/void\* p = mmap(reinterpret_cast<void\*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);/int fd32 = -1; void* p = sizeof(void*) == 4 ? (void*)alloc_guest_32(kContiguousBase, kWriteCombineBase, kPhysicalSize, \&fd32) : mmap(reinterpret_cast<void*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);/' sdk/runtime/kernel/memory.cpp
-          sed -i 's/int fd = g_base ? memfd_create("ram", 0) : -1;/int fd = sizeof(void*) == 4 ? fd32 : (g_base ? memfd_create("ram", 0) : -1);/' sdk/runtime/kernel/memory.cpp
-          sed -i 's/mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/sizeof(void*) != 4 \&\& mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/' sdk/runtime/kernel/memory.cpp
-          sed -i 's/mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/sizeof(void*) != 4 \&\& mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/' sdk/runtime/kernel/memory.cpp
+
+          # 1. Patch memory.cpp: usar g_guest_pages em 32-bit
+          sed -i '1i #include "guest_pages.h"' sdk/runtime/kernel/memory.cpp
+          sed -i 's/static uint8_t\* g_base = nullptr;/uint8_t* g_guest_pages[0x100000] = {}; static uint8_t* g_zero_page = nullptr; static uint8_t* g_base = nullptr;/' sdk/runtime/kernel/memory.cpp
+          sed -i 's/void\* p = mmap(reinterpret_cast<void\*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);/if (sizeof(void*) == 4) { g_zero_page = (uint8_t*)mmap(nullptr, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); for (uint32_t i = 0; i < 0x100000u; i++) g_guest_pages[i] = g_zero_page; uint8_t* phys = (uint8_t*)mmap(nullptr, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); if (!phys || phys == MAP_FAILED) { LOGE("memory: could not reserve the 4 GB guest space"); return false; } for (uint32_t p = 0; p < (kPhysicalSize >> 12); p++) { g_guest_pages[(kContiguousBase >> 12) + p] = phys + (p << 12); g_guest_pages[(kWriteCombineBase >> 12) + p] = phys + (p << 12); } g_base = g_zero_page; LOGI("memory: 32-bit guest_pages ready"); return true; } void* p = mmap(reinterpret_cast<void*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);/' sdk/runtime/kernel/memory.cpp
+          sed -i 's/if (mprotect(g_base + first, size_t(end - first), PROT_READ | PROT_WRITE)) {/if (sizeof(void*) == 4) { for (uint64_t pg = first; pg < end; pg += kPage) { uint32_t idx = uint32_t(pg >> 12); if (g_guest_pages[idx] == g_zero_page) { uint8_t* np = (uint8_t*)mmap(nullptr, kPage, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); if (!np || np == MAP_FAILED) return false; g_guest_pages[idx] = np; } } } else if (mprotect(g_base + first, size_t(end - first), PROT_READ | PROT_WRITE)) {/' sdk/runtime/kernel/memory.cpp
+          sed -i 's/madvise(g_base + first, size_t(end - first), MADV_DONTNEED);/if (sizeof(void*) == 4) { for (uint64_t pg = first; pg < end; pg += kPage) { uint32_t idx = uint32_t(pg >> 12); if (g_guest_pages[idx] != g_zero_page) { munmap(g_guest_pages[idx], kPage); g_guest_pages[idx] = g_zero_page; } } } else { madvise(g_base + first, size_t(end - first), MADV_DONTNEED);/' sdk/runtime/kernel/memory.cpp
+          sed -i 's/mprotect(g_base + first, size_t(end - first), PROT_NONE);/mprotect(g_base + first, size_t(end - first), PROT_NONE); }/' sdk/runtime/kernel/memory.cpp
+          sed -i 's/std::memset(g_base + a, 0, size);/if (sizeof(void*) == 4) ZeroBytes(a, size); else std::memset(g_base + a, 0, size);/g' sdk/runtime/kernel/memory.cpp
+
+          # 2. Patch kernel.h: traduzir R16/R32/R64/W16/W32/W64/HostPtr/G
+          sed -i '1i #include "guest_pages.h"' sdk/runtime/kernel/kernel.h
+          sed -i 's/return \*reinterpret_cast<T\*>(g_base + va);/return *reinterpret_cast<T*>(sizeof(void*) == 4 ? mem::Translate(va) : (g_base + va));/' sdk/runtime/kernel/kernel.h
+          sed -i 's/g_base + va/sizeof(void*) == 4 ? mem::Translate(va) : (g_base + va)/g' sdk/runtime/kernel/kernel.h
+
+          # 3. Patch boot.cpp: copiar XBE atraves das paginas
+          sed -i '1i #include "guest_pages.h"' sdk/runtime/kernel/boot.cpp
+          sed -i 's/std::memcpy(g_base + img.base, img.file.data(), std::min<size_t>(img.header_size, img.file.size()));/if (sizeof(void*) == 4) mem::WriteBytes(img.base, img.file.data(), std::min<size_t>(img.header_size, img.file.size())); else std::memcpy(g_base + img.base, img.file.data(), std::min<size_t>(img.header_size, img.file.size()));/' sdk/runtime/kernel/boot.cpp
+          sed -i 's/std::memcpy(g_base + s.va, img.file.data() + s.raw, std::min(s.rsize, s.vsize));/if (sizeof(void*) == 4) mem::WriteBytes(s.va, img.file.data() + s.raw, std::min(s.rsize, s.vsize)); else std::memcpy(g_base + s.va, img.file.data() + s.raw, std::min(s.rsize, s.vsize));/' sdk/runtime/kernel/boot.cpp
+
+          # 4. Patch x86_ops.h: traduzir acessos do codigo recompilado
+          sed -i '1i #include "guest_pages.h"' sdk/runtime/cpu/x86_ops.h
+          sed -i 's/(base + (uint32_t)(a))/(sizeof(void*) == 4 ? mem::Translate((uint32_t)(a)) : (base + (uint32_t)(a)))/g' sdk/runtime/cpu/x86_ops.h
+          sed -i 's/std::memmove(base + ctx.edi, base + ctx.esi, bytes);/if (sizeof(void*) == 4) mem::MoveBytes(ctx.edi, ctx.esi, bytes); else std::memmove(base + ctx.edi, base + ctx.esi, bytes);/' sdk/runtime/cpu/x86_ops.h
+          sed -i 's/std::memcpy(base + ctx.edi, base + ctx.esi, w);/if (sizeof(void*) == 4) mem::CopyBytes(ctx.edi, ctx.esi, w); else std::memcpy(base + ctx.edi, base + ctx.esi, w);/' sdk/runtime/cpu/x86_ops.h
+          sed -i 's/std::memset(base + ctx.edi, uint8_t(ctx.eax), n);/if (sizeof(void*) == 4) mem::ZeroBytes(ctx.edi, n); else std::memset(base + ctx.edi, uint8_t(ctx.eax), n);/' sdk/runtime/cpu/x86_ops.h
+          sed -i 's/std::memcpy(base + ctx.edi, &v, w);/if (sizeof(void*) == 4) mem::WriteBytes(ctx.edi, \&v, w); else std::memcpy(base + ctx.edi, \&v, w);/' sdk/runtime/cpu/x86_ops.h
           
 
       - name: Patch winsock2.h for 32-bit socklen_t
