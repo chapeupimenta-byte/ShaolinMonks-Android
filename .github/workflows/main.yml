@@ -32,22 +32,16 @@ jobs:
           #include <unistd.h>
           #include <cstdint>
           #include "core/log.h"
-          static inline bool overlaps_art(uint32_t start, uint32_t len) {
-              uint64_t a0 = start, a1 = uint64_t(start) + len;
-              // Zona reservada do heap Java/ART no Android 32-bit (0x12000000 - 0x36000000)
-              return a0 < 0x36000000ull && a1 > 0x12000000ull;
-          }
           static inline uint8_t* alloc_guest_32(uint32_t contig_base, uint32_t wc_base, size_t phys_size, int* out_fd) {
               *out_fd = -1;
               int fd = memfd_create("ram", 0);
               if (fd < 0 || ftruncate(fd, phys_size)) return nullptr;
-              const size_t low_span = 0x0C000000u; // 192 MB: cabe folgado antes ou depois do ART!
-              for (uint32_t cand = 0x02000000u; cand <= 0x70000000u; cand += 0x00400000u) {
+              const size_t low_span = 0x10000000u;
+              for (uint32_t cand = 0x03000000u; cand <= 0x3F000000u; cand += 0x01000000u) {
                   uint32_t w1 = cand + contig_base;
                   uint32_t w2 = cand + wc_base;
                   uint32_t tk = cand + 0xFE000000u;
                   if (w1 < 0x00100000u || w2 < 0x00100000u || tk < 0x00100000u) continue;
-                  if (overlaps_art(cand, low_span) || overlaps_art(w1, phys_size) || overlaps_art(w2, phys_size) || overlaps_art(tk, 0x01000000u)) continue;
                   void* p = mmap(reinterpret_cast<void*>(uintptr_t(cand)), low_span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
                   if (p == MAP_FAILED) continue;
                   void* m1 = mmap(reinterpret_cast<void*>(uintptr_t(w1)), phys_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
@@ -69,6 +63,13 @@ jobs:
           sed -i 's/int fd = g_base ? memfd_create("ram", 0) : -1;/int fd = sizeof(void*) == 4 ? fd32 : (g_base ? memfd_create("ram", 0) : -1);/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/sizeof(void*) != 4 \&\& mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||/' sdk/runtime/kernel/memory.cpp
           sed -i 's/mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/sizeof(void*) != 4 \&\& mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED/' sdk/runtime/kernel/memory.cpp
+
+      - name: Set targetSdk 29 to bypass Android 14 InsetsAnimation 32-bit ART bug
+        run: |
+          sed -i 's/targetSdk 34/targetSdk 29/g' app/build.gradle
+          sed -i 's/targetSdkVersion 34/targetSdkVersion 29/g' app/build.gradle
+          grep -n "targetSdk" app/build.gradle
+
 
           
 
