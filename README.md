@@ -14,7 +14,7 @@ storage/emulated/0/ShaolinMonks. if you put only the xiso the game will give you
 the game was tested on a galaxy a13 (exynos 850) and was pretty playable : 27, 42 fps.
 if you're having low fps on certain areas, i recommend you to enable the frame skip.
 
-#original port by rangga casper.
+# original port by rangga casper.
 original game and materials from warner, we are affiliated with them
 
 
