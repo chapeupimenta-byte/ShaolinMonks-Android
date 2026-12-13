@@ -1,21 +1,28 @@
-# Mortal Kombat armv7a backport
-Armv8l/Armeabi-v7a fork from the original Mortal Kombat: Shaolin Monks android (ARM64) port by rangga casper
+# Mortal Kombat: Shaolin Monks (ARMv7a / 32-bit Backport)
 
-# Requirements :
-Android 10 or newer (arm32, of course lol)
-Vulkan 1.1 support and
-4 gbs of ram 
+An `armeabi-v7a` (`armv8l`) backport of the original **Mortal Kombat: Shaolin Monks** Android (`ARM64`) port by [Rangga Casper](https://github.com).
 
-# How to set up the files :
-extract the Mortal Kombat: Shaolin monks xiso.iso (bring your own game copy) and put the .xbe and the folder on:
-storage/emulated/0/ShaolinMonks. if you put only the xiso the game will give you a black screen and won't start. seed the Guide.md to know how to extract.
+## Requirements
+* **OS:** Android 10 or newer (`arm32` / `armeabi-v7a` ABI)
+* **Graphics:** Vulkan 1.1 support
+* **Memory:** At least 4 GB of RAM
 
-# things you need to know :
-the game was tested on a galaxy a13 (exynos 850) and was pretty playable : 27, 42 fps.
-if you're having low fps on certain areas, i recommend you to enable the frame skip.
+## How to Set Up the Game Files
+1. Extract your own **Mortal Kombat: Shaolin Monks** `.xiso` / `.iso` image *(no game files are provided in this repository)*.
+2. Move the extracted contents (including `default.xbe` and all game folders) into:
+   ```text
+   /storage/emulated/0/ShaolinMonks/
+   ```
+> **Note:** Placing the raw `.iso` file directly into the folder will result in a black screen and the game will not boot. See [`GUIDE.md`](./GUIDE.md) for instructions on how to extract the XISO directly on Android or PC.
 
-# original port by rangga casper.
-original game and materials from warner, we are affiliated with them
+## Performance & Tips
+* **Tested Device:** Samsung Galaxy A13 (Exynos 850) — runs smoothly around **27–42 FPS**, matching the original `arm64` port's framerate.
+* **Frame Skip:** If you experience FPS drops in heavier areas, enabling **Frame Skip** in the settings is recommended.
+
+## Credits & Disclaimer
+* **Original Android Port:** [Rangga Casper](https://github.com)
+* **32-bit Memory Paging & Backport:** byte 64
+* *Mortal Kombat: Shaolin Monks* and all related assets are trademarks of Warner Bros. Entertainment Inc. / Midway Games. This is an unofficial fan project and is **not** affiliated with or endorsed by them.
 
 
 
