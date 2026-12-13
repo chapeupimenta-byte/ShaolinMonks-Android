@@ -16,7 +16,7 @@ An `armeabi-v7a` (`armv8l`) backport of the original **Mortal Kombat: Shaolin Mo
 > **Note:** Placing the raw `.iso` file directly into the folder will result in a black screen and the game will not boot. See [`GUIDE.md`](./GUIDE.md) for instructions on how to extract the XISO directly on Android or PC.
 
 ## Performance & Tips
-* **Tested Device:** Samsung Galaxy A13 (Exynos 850) — runs smoothly around **27–42 FPS**, matching the original `arm64` port's framerate.
+* **Tested Device:** Samsung Galaxy A13 (Exynos 850) — runs smoothly around **27–42 FPS**.
 * **Frame Skip:** If you experience FPS drops in heavier areas, enabling **Frame Skip** in the settings is recommended.
 
 ## Credits & Disclaimer
